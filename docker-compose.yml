@@ -1,0 +1,596 @@
+services:
+
+  # ------------------------------------------------------------------ #
+  # TRAEFIK — reverse proxy + TLS local                                  #
+  # Dashboard: https://traefik.sedalert.local                            #
+  # ------------------------------------------------------------------ #
+  traefik:
+    image: traefik:v3.1
+    container_name: sedalert-traefik
+    restart: unless-stopped
+    command:
+      - "--api.dashboard=true"
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--providers.docker.network=sedalert_sedalert-net"
+      - "--providers.file.directory=/etc/traefik/dynamic"
+      - "--providers.file.watch=true"
+      - "--entrypoints.web.address=:80"
+      - "--entrypoints.websecure.address=:443"
+      - "--entrypoints.web.http.redirections.entrypoint.to=websecure"
+      - "--entrypoints.web.http.redirections.entrypoint.scheme=https"
+      - "--log.level=INFO"
+      - "--ping=true"
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./infrastructure/traefik/dynamic:/etc/traefik/dynamic:ro
+      - ./infrastructure/traefik/certs:/etc/traefik/certs:ro
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.traefik-dashboard.rule=Host(`traefik.${BASE_DOMAIN:-sedalert.local}`)"
+      - "traefik.http.routers.traefik-dashboard.entrypoints=websecure"
+      - "traefik.http.routers.traefik-dashboard.tls=true"
+      - "traefik.http.routers.traefik-dashboard.service=api@internal"
+      - "traefik.http.routers.traefik-dashboard.middlewares=traefik-auth"
+      - "traefik.http.middlewares.traefik-auth.basicauth.users=${TRAEFIK_DASHBOARD_AUTH}"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/ping | grep -q OK"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - sedalert-net
+
+  # ------------------------------------------------------------------ #
+  # POSTGRESQL + PostGIS + TimescaleDB                                   #
+  # Conexión: postgres://sedalert:***@localhost:5433/sedalert_db         #
+  # ------------------------------------------------------------------ #
+  postgres:
+    image: timescale/timescaledb-ha:pg16
+    container_name: sedalert-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      PGDATA: /var/lib/postgresql/data
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+      - ./infrastructure/postgres/init:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "${POSTGRES_PORT:-5433}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - sedalert-net
+
+  # ------------------------------------------------------------------ #
+  # REDIS — cache y colas                                                #
+  # ------------------------------------------------------------------ #
+  redis:
+    image: redis:7-alpine
+    container_name: sedalert-redis
+    restart: unless-stopped
+    command: >
+      redis-server
+      --requirepass ${REDIS_PASSWORD}
+      --maxmemory 256mb
+      --maxmemory-policy allkeys-lru
+    volumes:
+      - redis_data:/data
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a ${REDIS_PASSWORD} ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - sedalert-net
+
+  # ------------------------------------------------------------------ #
+  # MINIO — almacenamiento S3-compatible (rasters, modelos)              #
+  # Console:  https://minio.sedalert.local                               #
+  # API S3:   https://s3.sedalert.local                                  #
+  # ------------------------------------------------------------------ #
+  minio:
+    image: minio/minio:latest
+    container_name: sedalert-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    volumes:
+      - minio_data:/data
+    ports:
+      - "${MINIO_API_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+      start_period: 30s
+    labels:
+      - "traefik.enable=true"
+      # Consola web
+      - "traefik.http.routers.minio-console.rule=Host(`minio.${BASE_DOMAIN:-sedalert.local}`)"
+      - "traefik.http.routers.minio-console.entrypoints=websecure"
+      - "traefik.http.routers.minio-console.tls=true"
+      - "traefik.http.routers.minio-console.service=minio-console-svc"
+      - "traefik.http.services.minio-console-svc.loadbalancer.server.port=9001"
+      # API S3
+      - "traefik.http.routers.minio-s3.rule=Host(`s3.${BASE_DOMAIN:-sedalert.local}`)"
+      - "traefik.http.routers.minio-s3.entrypoints=websecure"
+      - "traefik.http.routers.minio-s3.tls=true"
+      - "traefik.http.routers.minio-s3.service=minio-s3-svc"
+      - "traefik.http.services.minio-s3-svc.loadbalancer.server.port=9000"
+    networks:
+      - sedalert-net
+
+  # ------------------------------------------------------------------ #
+  # MINIO INIT — crea buckets en el primer arranque (perfil: init)       #
+  # ------------------------------------------------------------------ #
+  minio-init:
+    image: minio/mc:latest
+    container_name: sedalert-minio-init
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    entrypoint: >
+      /bin/sh -c "
+        mc alias set local http://minio:9000 $$MINIO_ROOT_USER $$MINIO_ROOT_PASSWORD &&
+        mc mb --ignore-existing local/rasters &&
+        mc mb --ignore-existing local/models &&
+        mc mb --ignore-existing local/exports &&
+        mc mb --ignore-existing local/raw-data &&
+        echo '>>> Buckets MinIO listos <<<'
+      "
+    restart: "no"
+    profiles:
+      - init
+    networks:
+      - sedalert-net
+
+  # ------------------------------------------------------------------ #
+  # MLFLOW — tracking de experimentos ML (modelos, métricas, artefactos)#
+  # UI:         https://mlflow.sedalert.local                           #
+  # Artefactos: MinIO bucket "models"                                   #
+  # Backend:    PostgreSQL (tabla mlflow_*)                             #
+  # ------------------------------------------------------------------ #
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:v2.14.3
+    container_name: sedalert-mlflow
+    restart: unless-stopped
+    command: >
+      mlflow server
+      --host 0.0.0.0
+      --port 5000
+      --backend-store-uri sqlite:////mlflow/mlruns.db
+      --default-artifact-root s3://models/mlflow/
+    volumes:
+      - mlflow_data:/mlflow
+    environment:
+      MLFLOW_S3_ENDPOINT_URL: http://minio:9000
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    ports:
+      - "5000:5000"
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.mlflow.rule=Host(`mlflow.${BASE_DOMAIN:-sedalert.local}`)"
+      - "traefik.http.routers.mlflow.entrypoints=websecure"
+      - "traefik.http.routers.mlflow.tls=true"
+      - "traefik.http.services.mlflow-svc.loadbalancer.server.port=5000"
+    networks:
+      - sedalert-net
+
+  # ------------------------------------------------------------------ #
+  # ML-ENGINE — FastAPI: ingesta IoT + lecturas + health               #
+  # Interno:  http://ml-engine:8000                                     #
+  # Público:  https://api.sedalert.local                               #
+  # ------------------------------------------------------------------ #
+  ml-engine:
+    build:
+      context: ./services/ml-engine
+      dockerfile: Dockerfile
+    container_name: sedalert-ml-engine
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      MINIO_ENDPOINT_URL: http://minio:9000
+      MINIO_PUBLIC_URL: ${MINIO_PUBLIC_URL:-http://localhost:9000}
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      MLFLOW_S3_ENDPOINT_URL: http://minio:9000
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
+      MODELS_DIR: /app/models/model_a
+      MODELS_DIR_B: /app/models/model_b
+    volumes:
+      - ml_models:/app/models
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health')\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.ml-engine.rule=Host(`api.${BASE_DOMAIN:-sedalert.local}`)"
+      - "traefik.http.routers.ml-engine.entrypoints=websecure"
+      - "traefik.http.routers.ml-engine.tls=true"
+      - "traefik.http.services.ml-engine-svc.loadbalancer.server.port=8000"
+    networks:
+      - sedalert-net
+
+  # ------------------------------------------------------------------ #
+  # RECOMMENDATION-ENGINE — Motor de Recomendación §8 (RF-20, RF-21)  #
+  # Interno:  http://recommendation-engine:8001                        #
+  # Público:  https://rec.sedalert.local                              #
+  # RN-06: requiere Modelo B · RN-14: sin compuerta · RN-19: sello    #
+  # ------------------------------------------------------------------ #
+  recommendation-engine:
+    build:
+      context: ./services/recommendation-engine
+      dockerfile: Dockerfile
+    container_name: sedalert-recommendation-engine
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      ML_ENGINE_URL: http://ml-engine:8000
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ml-engine:
+        condition: service_healthy
+    ports:
+      - "8011:8001"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8001/health')\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.rec-engine.rule=Host(`rec.${BASE_DOMAIN:-sedalert.local}`)"
+      - "traefik.http.routers.rec-engine.entrypoints=websecure"
+      - "traefik.http.routers.rec-engine.tls=true"
+      - "traefik.http.services.rec-engine-svc.loadbalancer.server.port=8001"
+    networks:
+      - sedalert-net
+
+  # ------------------------------------------------------------------ #
+  # IOT-SIMULATOR — genera telemetría sintética cada 15 s (RF-04)      #
+  # ------------------------------------------------------------------ #
+  iot-simulator:
+    build:
+      context: ./services/iot-simulator
+      dockerfile: Dockerfile
+    container_name: sedalert-iot-simulator
+    restart: unless-stopped
+    environment:
+      API_URL: http://ml-engine:8000
+      IOT_INTERVAL_SECONDS: ${IOT_INTERVAL_SECONDS:-15}
+    depends_on:
+      ml-engine:
+        condition: service_healthy
+    networks:
+      - sedalert-net
+
+  # ------------------------------------------------------------------ #
+  # DASHBOARD — Streamlit con datos IoT en tiempo real                  #
+  # https://dashboard.sedalert.local                                    #
+  # ------------------------------------------------------------------ #
+  dashboard:
+    build:
+      context: ./services/dashboard
+      dockerfile: Dockerfile
+    container_name: sedalert-dashboard
+    restart: unless-stopped
+    environment:
+      API_URL: http://ml-engine:8000
+      API_EXTERNAL_URL: ${API_EXTERNAL_URL:-http://localhost:8000}
+      REC_URL: http://recommendation-engine:8001
+      NOTIF_URL: http://notifications:8002
+    depends_on:
+      ml-engine:
+        condition: service_healthy
+      recommendation-engine:
+        condition: service_healthy
+      notifications:
+        condition: service_healthy
+    ports:
+      - "8501:8501"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8501/healthz')\""]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.dashboard.rule=Host(`dashboard.${BASE_DOMAIN:-sedalert.local}`)"
+      - "traefik.http.routers.dashboard.entrypoints=websecure"
+      - "traefik.http.routers.dashboard.tls=true"
+      - "traefik.http.services.dashboard-svc.loadbalancer.server.port=8501"
+    networks:
+      - sedalert-net
+
+  # ------------------------------------------------------------------ #
+  # SWAT+ — modelo hidrosedimentológico (batch, se ejecuta bajo demanda) #
+  # Demo: docker compose run --rm swat-plus generate-synthetic           #
+  #       docker compose run --rm swat-plus import-db --synthetic \      #
+  #         --output-dir /data/outputs --run-name demo                   #
+  # Real: docker compose run --rm swat-plus run                          #
+  #         --project-dir /data/swat_project/chili-upper/...TxtInOut     #
+  # RN-14: no usar compuerta de flushing en ningún escenario.            #
+  # ------------------------------------------------------------------ #
+  swat-plus:
+    build:
+      context: ./services/hydro-modeling/swat-plus
+      dockerfile: Dockerfile
+    container_name: sedalert-swat-plus
+    restart: "no"
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      MINIO_ENDPOINT_URL: http://minio:9000
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    volumes:
+      - swat_data:/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+    profiles:
+      - swat
+    networks:
+      - sedalert-net
+
+  # ------------------------------------------------------------------ #
+  # RUSLE — motor hidrosedimentológico (batch, se ejecuta bajo demanda)  #
+  # Uso: docker compose run --rm rusle python -m src.cli ls-factor       #
+  #      --synthetic                                                      #
+  # ------------------------------------------------------------------ #
+  rusle:
+    build:
+      context: ./services/hydro-modeling/rusle
+      dockerfile: Dockerfile
+    container_name: sedalert-rusle
+    restart: "no"
+    environment:
+      MINIO_ENDPOINT_URL: http://minio:9000
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    depends_on:
+      minio:
+        condition: service_healthy
+    profiles:
+      - rusle
+    networks:
+      - sedalert-net
+
+  # ------------------------------------------------------------------ #
+  # NTFY — servidor de notificaciones push self-hosted (RF-15, RN-02)   #
+  # Web/sub: http://localhost:8080 · Tópico: sedalert-alerts            #
+  # ------------------------------------------------------------------ #
+  ntfy:
+    image: binwiederhier/ntfy:latest
+    container_name: sedalert-ntfy
+    restart: unless-stopped
+    command: serve --base-url http://ntfy.${BASE_DOMAIN:-sedalert.local}
+    environment:
+      NTFY_BEHIND_PROXY: "true"
+    volumes:
+      - ntfy_data:/var/lib/ntfy
+    ports:
+      - "8082:80"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:80/v1/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.ntfy.rule=Host(`ntfy.${BASE_DOMAIN:-sedalert.local}`)"
+      - "traefik.http.routers.ntfy.entrypoints=websecure"
+      - "traefik.http.routers.ntfy.tls=true"
+      - "traefik.http.services.ntfy-svc.loadbalancer.server.port=80"
+    networks:
+      - sedalert-net
+
+  # ------------------------------------------------------------------ #
+  # MAILPIT — captura de email en desarrollo (nunca envía al exterior)  #
+  # Web UI: http://localhost:8025 · SMTP: localhost:1025                #
+  # ------------------------------------------------------------------ #
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: sedalert-mailpit
+    restart: unless-stopped
+    environment:
+      MP_MAX_MESSAGES: 500
+      MP_DATABASE: /data/mailpit.db
+      MP_SMTP_AUTH_ACCEPT_ANY: "true"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "true"
+    volumes:
+      - mailpit_data:/data
+    ports:
+      - "8025:8025"   # Web UI
+      - "1025:1025"   # SMTP
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:8025 || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.mailpit.rule=Host(`mail.${BASE_DOMAIN:-sedalert.local}`)"
+      - "traefik.http.routers.mailpit.entrypoints=websecure"
+      - "traefik.http.routers.mailpit.tls=true"
+      - "traefik.http.services.mailpit-svc.loadbalancer.server.port=8025"
+    networks:
+      - sedalert-net
+
+  # ------------------------------------------------------------------ #
+  # NOTIFICATIONS — Motor de alertas ntfy+email (RF-15, RN-02 a RN-05) #
+  # Poll sensor_readings cada 30s · Registra en tabla alerts            #
+  # Interno: http://notifications:8002                                  #
+  # ------------------------------------------------------------------ #
+  notifications:
+    build:
+      context: ./services/notifications
+      dockerfile: Dockerfile
+    container_name: sedalert-notifications
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      NTFY_URL: http://ntfy:80
+      NTFY_TOPIC: sedalert-alerts
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      SMTP_FROM: alertas@sedalert.local
+      SMTP_TO_ROJO: autodema@sedalert.local,ana@sedalert.local
+      SMTP_TO_AMARILLO: operador@sedalert.local
+      ALERT_POLL_INTERVAL_S: "30"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ntfy:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+    ports:
+      - "8002:8002"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8002/health')\""]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    networks:
+      - sedalert-net
+
+  # ------------------------------------------------------------------ #
+  # PROMETHEUS — scraping de métricas de los servicios FastAPI          #
+  # UI: http://localhost:9090                                            #
+  # ------------------------------------------------------------------ #
+  prometheus:
+    image: prom/prometheus:v2.52.0
+    container_name: sedalert-prometheus
+    restart: unless-stopped
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--web.console.libraries=/usr/share/prometheus/console_libraries"
+      - "--web.console.templates=/usr/share/prometheus/consoles"
+      - "--storage.tsdb.retention.time=15d"
+    volumes:
+      - ./infrastructure/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "9090:9090"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:9090/-/healthy || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.prometheus.rule=Host(`prometheus.${BASE_DOMAIN:-sedalert.local}`)"
+      - "traefik.http.routers.prometheus.entrypoints=websecure"
+      - "traefik.http.routers.prometheus.tls=true"
+      - "traefik.http.services.prometheus-svc.loadbalancer.server.port=9090"
+    networks:
+      - sedalert-net
+
+  # ------------------------------------------------------------------ #
+  # GRAFANA — dashboards de observabilidad (IoT, alertas, rendimiento) #
+  # UI: http://localhost:3000  admin/admin (cambiar en prod)            #
+  # Dashboard provisionado: SedAlert-AB Visión General                  #
+  # ------------------------------------------------------------------ #
+  grafana:
+    image: grafana/grafana:11.0.0
+    container_name: sedalert-grafana
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-sedalert2026}
+      GF_SERVER_DOMAIN: grafana.${BASE_DOMAIN:-sedalert.local}
+      GF_SERVER_ROOT_URL: https://grafana.${BASE_DOMAIN:-sedalert.local}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_PLUGINS_PREINSTALL: "grafana-clock-panel"
+      # Credenciales de PostgreSQL para el datasource provisionado
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./infrastructure/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infrastructure/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      prometheus:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:3000/api/health || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.grafana.rule=Host(`grafana.${BASE_DOMAIN:-sedalert.local}`)"
+      - "traefik.http.routers.grafana.entrypoints=websecure"
+      - "traefik.http.routers.grafana.tls=true"
+      - "traefik.http.services.grafana-svc.loadbalancer.server.port=3000"
+    networks:
+      - sedalert-net
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:
+  swat_data:
+  ml_models:
+  ntfy_data:
+  mailpit_data:
+  prometheus_data:
+  grafana_data:
+  mlflow_data:
+
+networks:
+  sedalert-net:
+    driver: bridge

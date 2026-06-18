@@ -1,0 +1,40 @@
+# Secretos
+.env
+
+# Datos locales (gitignored — volúmenes de Docker)
+data/
+
+# Certificados TLS generados por mkcert
+infrastructure/traefik/certs/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+dist/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+htmlcov/
+.coverage
+
+# R
+.Rhistory
+.RData
+
+# Jupyter
+.ipynb_checkpoints/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
+
+# MLflow artifacts (van en MinIO, no en git)
+mlruns/
+mlartifacts/

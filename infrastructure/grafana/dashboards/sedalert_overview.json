@@ -1,0 +1,289 @@
+{
+  "__inputs": [],
+  "__requires": [
+    { "type": "grafana", "id": "grafana", "name": "Grafana", "version": "11.0.0" },
+    { "type": "datasource", "id": "postgres", "name": "PostgreSQL", "version": "1.0.0" }
+  ],
+  "annotations": { "list": [] },
+  "description": "SedAlert-AB · Visión general del sistema — IoT, Alertas, Recomendaciones",
+  "editable": false,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "datasource": { "type": "postgres", "uid": "sedalert-postgres" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 100 },
+              { "color": "red", "value": 500 }
+            ]
+          },
+          "unit": "short"
+        }
+      },
+      "gridPos": { "h": 4, "w": 4, "x": 0, "y": 0 },
+      "id": 1,
+      "options": { "colorMode": "background", "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "title": "Lecturas IoT (últimas 24h)",
+      "type": "stat",
+      "targets": [{
+        "datasource": { "type": "postgres", "uid": "sedalert-postgres" },
+        "format": "table",
+        "rawQuery": true,
+        "rawSql": "SELECT COUNT(*) AS value FROM sensor_readings WHERE time > NOW() - INTERVAL '24 hours'",
+        "refId": "A"
+      }]
+    },
+    {
+      "datasource": { "type": "postgres", "uid": "sedalert-postgres" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "red", "value": 1 }
+            ]
+          },
+          "unit": "short"
+        }
+      },
+      "gridPos": { "h": 4, "w": 4, "x": 4, "y": 0 },
+      "id": 2,
+      "options": { "colorMode": "background", "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "title": "Alertas ROJO (30 días)",
+      "type": "stat",
+      "targets": [{
+        "datasource": { "type": "postgres", "uid": "sedalert-postgres" },
+        "format": "table",
+        "rawQuery": true,
+        "rawSql": "SELECT COUNT(*) AS value FROM alerts WHERE alert_level = 'ROJO' AND created_at > NOW() - INTERVAL '30 days'",
+        "refId": "A"
+      }]
+    },
+    {
+      "datasource": { "type": "postgres", "uid": "sedalert-postgres" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "blue", "value": null }
+            ]
+          },
+          "unit": "short"
+        }
+      },
+      "gridPos": { "h": 4, "w": 4, "x": 8, "y": 0 },
+      "id": 3,
+      "options": { "colorMode": "background", "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "title": "Fichas de Decisión",
+      "type": "stat",
+      "targets": [{
+        "datasource": { "type": "postgres", "uid": "sedalert-postgres" },
+        "format": "table",
+        "rawQuery": true,
+        "rawSql": "SELECT COUNT(*) AS value FROM decision_sheets",
+        "refId": "A"
+      }]
+    },
+    {
+      "datasource": { "type": "postgres", "uid": "sedalert-postgres" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 1 }
+            ]
+          },
+          "unit": "short"
+        }
+      },
+      "gridPos": { "h": 4, "w": 4, "x": 12, "y": 0 },
+      "id": 4,
+      "options": { "colorMode": "background", "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "title": "Alertas sin reconocer",
+      "type": "stat",
+      "targets": [{
+        "datasource": { "type": "postgres", "uid": "sedalert-postgres" },
+        "format": "table",
+        "rawQuery": true,
+        "rawSql": "SELECT COUNT(*) AS value FROM alerts WHERE acknowledged = FALSE",
+        "refId": "A"
+      }]
+    },
+    {
+      "datasource": { "type": "postgres", "uid": "sedalert-postgres" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 1 }
+            ]
+          },
+          "unit": "short"
+        }
+      },
+      "gridPos": { "h": 4, "w": 4, "x": 16, "y": 0 },
+      "id": 5,
+      "options": { "colorMode": "background", "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "title": "Intervenciones ejecutadas",
+      "type": "stat",
+      "targets": [{
+        "datasource": { "type": "postgres", "uid": "sedalert-postgres" },
+        "format": "table",
+        "rawQuery": true,
+        "rawSql": "SELECT COUNT(*) AS value FROM executed_interventions",
+        "refId": "A"
+      }]
+    },
+    {
+      "datasource": { "type": "postgres", "uid": "sedalert-postgres" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "custom": { "fillOpacity": 10, "lineWidth": 2, "spanNulls": false },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 100 },
+              { "color": "red", "value": 200 }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "turbidez_ntu" },
+            "properties": [
+              { "id": "thresholds", "value": { "mode": "absolute", "steps": [
+                { "color": "green", "value": null },
+                { "color": "yellow", "value": 100 },
+                { "color": "red", "value": 200 }
+              ]}},
+              { "id": "custom.thresholdsStyle", "value": { "mode": "dashed" } }
+            ]
+          }
+        ]
+      },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+      "id": 6,
+      "options": { "tooltip": { "mode": "multi" } },
+      "title": "Turbidez en tiempo real (NTU) — Umbrales RN-01/RN-02/RN-03",
+      "type": "timeseries",
+      "targets": [{
+        "datasource": { "type": "postgres", "uid": "sedalert-postgres" },
+        "format": "time_series",
+        "rawQuery": true,
+        "rawSql": "SELECT time AS \"time\", value AS turbidez_ntu FROM sensor_readings WHERE sensor_type = 'turbidity' AND $__timeFilter(time) ORDER BY time",
+        "refId": "A"
+      }]
+    },
+    {
+      "datasource": { "type": "postgres", "uid": "sedalert-postgres" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "custom": { "fillOpacity": 8, "lineWidth": 2 },
+          "unit": "short"
+        }
+      },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
+      "id": 7,
+      "title": "Caudal y Precipitación (últimas 48h)",
+      "type": "timeseries",
+      "targets": [
+        {
+          "datasource": { "type": "postgres", "uid": "sedalert-postgres" },
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT time AS \"time\", value AS caudal_m FROM sensor_readings WHERE sensor_type = 'water_level' AND $__timeFilter(time) ORDER BY time",
+          "refId": "A"
+        },
+        {
+          "datasource": { "type": "postgres", "uid": "sedalert-postgres" },
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT time AS \"time\", value AS precipitacion_mm FROM sensor_readings WHERE sensor_type = 'precipitation' AND $__timeFilter(time) ORDER BY time",
+          "refId": "B"
+        }
+      ]
+    },
+    {
+      "datasource": { "type": "postgres", "uid": "sedalert-postgres" },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": { "type": "auto" }
+          }
+        },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "nivel" },
+            "properties": [{
+              "id": "custom.cellOptions",
+              "value": { "type": "color-text" }
+            }]
+          }
+        ]
+      },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 12 },
+      "id": 8,
+      "options": {
+        "footer": { "show": false },
+        "showHeader": true,
+        "sortBy": [{ "desc": true, "displayName": "fecha" }]
+      },
+      "title": "Últimas 15 alertas",
+      "type": "table",
+      "targets": [{
+        "datasource": { "type": "postgres", "uid": "sedalert-postgres" },
+        "format": "table",
+        "rawQuery": true,
+        "rawSql": "SELECT alert_level AS nivel, sensor_type AS sensor, location AS ubicacion, ROUND(measured_value::numeric,1) AS valor, unit AS unidad, CASE WHEN acknowledged THEN '✓' ELSE '—' END AS reconocida, TO_CHAR(created_at AT TIME ZONE 'UTC', 'DD/MM HH24:MI') AS fecha FROM alerts ORDER BY created_at DESC LIMIT 15",
+        "refId": "A"
+      }]
+    },
+    {
+      "datasource": { "type": "postgres", "uid": "sedalert-postgres" },
+      "fieldConfig": {
+        "defaults": { "unit": "short", "color": { "mode": "palette-classic" } }
+      },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 12 },
+      "id": 9,
+      "title": "Throughput lecturas IoT (por hora)",
+      "type": "timeseries",
+      "targets": [{
+        "datasource": { "type": "postgres", "uid": "sedalert-postgres" },
+        "format": "time_series",
+        "rawQuery": true,
+        "rawSql": "SELECT time_bucket('1 hour', time) AS \"time\", COUNT(*) AS lecturas FROM sensor_readings WHERE $__timeFilter(time) GROUP BY 1 ORDER BY 1",
+        "refId": "A"
+      }]
+    }
+  ],
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "tags": ["sedalert", "demo", "iot"],
+  "time": { "from": "now-24h", "to": "now" },
+  "timepicker": {},
+  "timezone": "America/Lima",
+  "title": "SedAlert-AB · Visión General",
+  "uid": "sedalert-overview",
+  "version": 1
+}
