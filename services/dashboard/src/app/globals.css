@@ -1,0 +1,169 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+/* ── SedAlert-AB Design Tokens ─────────────────────────────────────── */
+@theme inline {
+  /* Layout tokens */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  /* Semaphore – identical in both modes (accessibility) */
+  --color-alert-verde: var(--alert-verde);
+  --color-alert-amarillo: var(--alert-amarillo);
+  --color-alert-rojo: var(--alert-rojo);
+  --color-alert-critico: var(--alert-critico);
+  /* Domain extras */
+  --color-agua: var(--agua);
+  --color-terracota: var(--terracota);
+  --color-quenoa: var(--quenoa);
+  /* Sidebar */
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  /* Radius */
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  /* Typography */
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Code", "Source Code Pro", monospace;
+}
+
+/* ── Light mode ─────────────────────────────────────────────────────── */
+:root {
+  --background:            oklch(0.98  0.006  90);   /* #FAFAF7 crema cálida */
+  --foreground:            oklch(0.15  0.025 255);   /* #1A1F2E azul-gris oscuro */
+  --card:                  oklch(1     0     0);
+  --card-foreground:       oklch(0.15  0.025 255);
+  --popover:               oklch(1     0     0);
+  --popover-foreground:    oklch(0.15  0.025 255);
+  --primary:               oklch(0.38  0.11  250);   /* #0F4C81 azul embalse */
+  --primary-foreground:    oklch(1     0     0);
+  --secondary:             oklch(0.57  0.12   32);   /* #C0654E terracota */
+  --secondary-foreground:  oklch(1     0     0);
+  --accent:                oklch(0.50  0.09  155);   /* #4A7C59 verde queñoa */
+  --accent-foreground:     oklch(1     0     0);
+  --muted:                 oklch(0.91  0.01   90);   /* #E8E4DC gris cálido */
+  --muted-foreground:      oklch(0.52  0.02  250);   /* #6B7280 */
+  --destructive:           oklch(0.44  0.18   25);   /* rojo accesible */
+  --border:                oklch(0.89  0.01   90);   /* #E2DDD3 */
+  --input:                 oklch(0.89  0.01   90);
+  --ring:                  oklch(0.38  0.11  250);
+  --radius:                0.625rem;
+
+  /* Semaphore RN-01 */
+  --alert-verde:           oklch(0.54  0.12  155);   /* #2E8B57 */
+  --alert-amarillo:        oklch(0.72  0.15   80);   /* #D4A017 */
+  --alert-rojo:            oklch(0.44  0.18   25);   /* #B22222 */
+  --alert-critico:         oklch(0.43  0.18  290);   /* #6B46C1 */
+
+  /* Domain colors for charts */
+  --agua:                  oklch(0.38  0.11  250);
+  --terracota:             oklch(0.57  0.12   32);
+  --quenoa:                oklch(0.50  0.09  155);
+
+  /* Sidebar */
+  --sidebar:               oklch(0.95  0.006  90);
+  --sidebar-foreground:    oklch(0.15  0.025 255);
+  --sidebar-primary:       oklch(0.38  0.11  250);
+  --sidebar-primary-foreground: oklch(1 0 0);
+  --sidebar-accent:        oklch(0.91  0.01   90);
+  --sidebar-accent-foreground: oklch(0.15 0.025 255);
+  --sidebar-border:        oklch(0.89  0.01   90);
+  --sidebar-ring:          oklch(0.38  0.11  250);
+}
+
+/* ── Dark mode ──────────────────────────────────────────────────────── */
+.dark {
+  --background:            oklch(0.09  0.02  255);   /* #0A0E1A azul nocturno */
+  --foreground:            oklch(0.96  0.01   80);   /* #F5F1EB cálido claro */
+  --card:                  oklch(0.13  0.025 255);
+  --card-foreground:       oklch(0.96  0.01   80);
+  --popover:               oklch(0.13  0.025 255);
+  --popover-foreground:    oklch(0.96  0.01   80);
+  --primary:               oklch(0.62  0.11  245);   /* #4A8FCC azul cielo */
+  --primary-foreground:    oklch(0.09  0.02  255);
+  --secondary:             oklch(0.67  0.12   32);   /* #E08770 terracota suave */
+  --secondary-foreground:  oklch(0.09  0.02  255);
+  --accent:                oklch(0.64  0.09  155);   /* #6FA67E queñoa luminoso */
+  --accent-foreground:     oklch(0.09  0.02  255);
+  --muted:                 oklch(0.15  0.02  255);   /* #1A2030 */
+  --muted-foreground:      oklch(0.65  0.02  250);
+  --destructive:           oklch(0.60  0.18   25);
+  --border:                oklch(0.22  0.02  255);   /* #2A3142 */
+  --input:                 oklch(0.22  0.02  255);
+  --ring:                  oklch(0.62  0.11  245);
+
+  /* Semaphore – same hues, slightly more luminous for dark bg */
+  --alert-verde:           oklch(0.60  0.14  155);
+  --alert-amarillo:        oklch(0.78  0.15   80);
+  --alert-rojo:            oklch(0.55  0.18   25);
+  --alert-critico:         oklch(0.55  0.18  290);
+
+  --agua:                  oklch(0.62  0.11  245);
+  --terracota:             oklch(0.67  0.12   32);
+  --quenoa:                oklch(0.64  0.09  155);
+
+  --sidebar:               oklch(0.12  0.025 255);
+  --sidebar-foreground:    oklch(0.96  0.01   80);
+  --sidebar-primary:       oklch(0.62  0.11  245);
+  --sidebar-primary-foreground: oklch(0.09 0.02 255);
+  --sidebar-accent:        oklch(0.15  0.02  255);
+  --sidebar-accent-foreground: oklch(0.96 0.01 80);
+  --sidebar-border:        oklch(0.22  0.02  255);
+  --sidebar-ring:          oklch(0.62  0.11  245);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+  }
+  /* Typography scale */
+  h1 { @apply text-3xl font-bold tracking-tight; }
+  h2 { @apply text-2xl font-semibold tracking-tight; }
+  h3 { @apply text-xl font-semibold; }
+}
+
+/* ── Domain utilities ───────────────────────────────────────────────── */
+@layer utilities {
+  .alert-verde    { color: var(--alert-verde); }
+  .alert-amarillo { color: var(--alert-amarillo); }
+  .alert-rojo     { color: var(--alert-rojo); }
+  .alert-critico  { color: var(--alert-critico); }
+
+  .bg-alert-verde    { background-color: color-mix(in oklch, var(--alert-verde) 15%, transparent); }
+  .bg-alert-amarillo { background-color: color-mix(in oklch, var(--alert-amarillo) 15%, transparent); }
+  .bg-alert-rojo     { background-color: color-mix(in oklch, var(--alert-rojo) 15%, transparent); }
+  .bg-alert-critico  { background-color: color-mix(in oklch, var(--alert-critico) 15%, transparent); }
+
+  .border-alert-verde    { border-color: color-mix(in oklch, var(--alert-verde) 50%, transparent); }
+  .border-alert-amarillo { border-color: color-mix(in oklch, var(--alert-amarillo) 50%, transparent); }
+  .border-alert-rojo     { border-color: color-mix(in oklch, var(--alert-rojo) 50%, transparent); }
+  .border-alert-critico  { border-color: color-mix(in oklch, var(--alert-critico) 50%, transparent); }
+}

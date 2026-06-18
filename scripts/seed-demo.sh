@@ -203,19 +203,30 @@ DO $$
 DECLARE
   int_id UUID;
   sheet_id_val UUID;
+  solution_id_val UUID;
 BEGIN
   SELECT sheet_id INTO sheet_id_val
   FROM decision_sheets WHERE subbasin_id = 3 AND zone_class = 3 LIMIT 1;
 
+  SELECT solution_id INTO solution_id_val
+  FROM solutions_catalog WHERE code = 'RET-001' LIMIT 1;
+
+  IF solution_id_val IS NULL THEN
+    RAISE NOTICE 'RET-001 no está en el catálogo aún, omitiendo seed de intervención.';
+    RETURN;
+  END IF;
+
   INSERT INTO executed_interventions (
-    subbasin_id, solution_code, sheet_id,
-    started_at, notes,
+    subbasin_id, solution_id, sheet_id,
+    planned_start, actual_start, status, notes,
     baseline_sed_tha, post_sed_tha, effectiveness_measured_at
   )
   VALUES (
-    3, 'RET-001', sheet_id_val,
-    NOW() - INTERVAL '90 days',
-    'Check-dams de piedra seca en quebrada principal de Imata Oeste. Demo pitch Aquathón 2026.',
+    3, solution_id_val, sheet_id_val,
+    (NOW() - INTERVAL '90 days')::DATE,
+    (NOW() - INTERVAL '88 days')::DATE,
+    'completed',
+    'Check-dams de gavión en quebrada principal de Imata Oeste. Demo pitch Aquathón 2026.',
     52.4, 28.7, NOW() - INTERVAL '30 days'
   )
   RETURNING intervention_id INTO int_id;

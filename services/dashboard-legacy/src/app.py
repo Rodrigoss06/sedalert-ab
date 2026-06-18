@@ -1,13 +1,11 @@
-"""SedAlert-AB · Dashboard · Sprint 5
+"""SedAlert-AB · Dashboard · Sistema de Alerta Temprana para Sedimentación.
 
-Pestañas:
-  Operativo  → lecturas IoT en tiempo real (RN-01/RN-02)
-  Mapa       → mapa de la cuenca con factor LS, erosión RUSLE y sensores
-  SWAT       → serie temporal de caudal y sedimento simulado por subcuenca
-  Pronóstico → Modelo A XGBoost: 3/7/15 días + banda p10-p90 + KPIs VEAS/T_arr
+10 pestañas: Operativo · Mapa · SWAT+ · Pronóstico · Recomendaciones ·
+Simular Escenario · Consulta · Alertas · Estratégico · Calendario ENSO
 """
 
 import os
+import sys
 from datetime import date, datetime
 
 import httpx
@@ -15,6 +13,13 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 from streamlit_autorefresh import st_autorefresh
+
+# Componentes reutilizables (paleta, badges, tarjetas, sellos RN-19)
+sys.path.insert(0, os.path.dirname(__file__))
+from components import (  # noqa: E402
+    ALERT_COLORS, ALERT_BG, ALERT_BORDER, ALERT_ICONS, PALETTE,
+    rn19_sello, alert_badge, global_status_bar, tab_header, kpi_card, source_footer,
+)
 
 API_URL = os.getenv("API_URL", "http://ml-engine:8000")
 API_EXTERNAL_URL = os.getenv("API_EXTERNAL_URL", "http://localhost:8000")
@@ -34,23 +39,7 @@ _tick = st_autorefresh(interval=15_000, limit=None, key="refresh")
 # ── Constantes de umbrales (RN-01 / RN-02) ───────────────────────────────────
 TURBIDITY_AMARILLO = 100.0
 TURBIDITY_ROJO = 200.0
-
-ALERT_COLORS = {
-    "VERDE":    "#22c55e",
-    "AMARILLO": "#eab308",
-    "ROJO":     "#ef4444",
-}
-ALERT_BG = {
-    "VERDE":    "#052e16",
-    "AMARILLO": "#422006",
-    "ROJO":     "#450a0a",
-}
-ALERT_BORDER = {
-    "VERDE":    "#166534",
-    "AMARILLO": "#92400e",
-    "ROJO":     "#991b1b",
-}
-ALERT_ICONS = {"VERDE": "🟢", "AMARILLO": "🟡", "ROJO": "🔴"}
+# ALERT_COLORS, ALERT_BG, ALERT_BORDER, ALERT_ICONS importados de components
 
 SENSOR_LABELS = {
     "turbidity":     "Turbidez",
@@ -369,40 +358,50 @@ def latest_by_sensor(readings: list[dict]) -> dict[str, dict]:
 
 
 # ── Header ────────────────────────────────────────────────────────────────────
-st.markdown(
-    """
-    <div style="margin-bottom:0.5rem">
-        <span style="font-size:2rem;font-weight:700;color:#f8fafc">🌊 SedAlert-AB</span>
-        <span style="font-size:0.9rem;color:#64748b;margin-left:1rem">
-            Sistema de Alerta Temprana · Embalse Aguada Blanca · Cuenca Quilca-Chili
-        </span>
-    </div>
-    """,
-    unsafe_allow_html=True,
-)
-
-health = fetch_health()
-_, col_h2 = st.columns([3, 1])
-with col_h2:
-    db_color = "#22c55e" if health.get("db") == "connected" else "#ef4444"
+h_col1, h_col2 = st.columns([5, 1])
+with h_col1:
     st.markdown(
-        f'<div style="text-align:right;color:{db_color};font-size:0.8rem">'
-        f'● DB {health.get("db","?")} · '
-        f'{health.get("readings_last_hour",0)} lecturas/h</div>',
+        f'<div style="margin-bottom:4px">'
+        f'<span style="font-size:2rem;font-weight:700;color:#f8fafc">🌊 SedAlert-AB</span>'
+        f'<span style="font-size:0.85rem;color:{PALETTE["muted"]};margin-left:1rem">'
+        f'Sistema de Alerta Temprana · Embalse Aguada Blanca · Cuenca Quilca-Chili</span>'
+        f'</div>',
         unsafe_allow_html=True,
     )
-
-st.divider()
+with h_col2:
+    health = fetch_health()
+    db_color = ALERT_COLORS["VERDE"] if health.get("db") == "connected" else ALERT_COLORS["ROJO"]
+    st.markdown(
+        f'<div style="text-align:right;color:{db_color};font-size:0.78rem;padding-top:10px">'
+        f'● DB {health.get("db","?")} · {health.get("readings_last_hour",0)} lect/h</div>',
+        unsafe_allow_html=True,
+    )
 
 all_readings = fetch_readings(n=500, hours=24)
 latest = latest_by_type(all_readings)
 latest_sensor = latest_by_sensor(all_readings)
 
+# Estado global del embalse — máximo nivel de alerta de todas las lecturas recientes
+_levels_order = {"ROJO": 2, "AMARILLO": 1, "VERDE": 0}
+_global_alert = "VERDE"
+for _r in all_readings:
+    if _levels_order.get(_r["alert_level"], 0) > _levels_order[_global_alert]:
+        _global_alert = _r["alert_level"]
+
+_last_update = (
+    datetime.fromisoformat(all_readings[0]["time"].replace("Z", "+00:00"))
+    .strftime("%H:%M:%S UTC")
+    if all_readings else "—"
+)
+
+global_status_bar(_global_alert, _last_update, health.get("readings_last_hour", 0))
+st.divider()
+
 # ── Pestañas ──────────────────────────────────────────────────────────────────
-tab_op, tab_mapa, tab_swat, tab_fc, tab_rec, tab_sim, tab_nl, tab_alertas = st.tabs(
+tab_op, tab_mapa, tab_swat, tab_fc, tab_rec, tab_sim, tab_nl, tab_alertas, tab_est, tab_cal = st.tabs(
     ["📊 Operativo", "🗺️ Mapa", "🌊 SWAT+", "🔮 Pronóstico",
      "🧭 Recomendaciones", "🚨 Simular Escenario",
-     "💬 Consulta", "🔔 Alertas"]
+     "💬 Consulta", "🔔 Alertas", "📈 Estratégico", "📅 Calendario ENSO"]
 )
 
 
@@ -410,6 +409,11 @@ tab_op, tab_mapa, tab_swat, tab_fc, tab_rec, tab_sim, tab_nl, tab_alertas = st.t
 # PESTAÑA OPERATIVO (KPIs Nivel 1 — sección 9 del Documento Técnico v4)
 # ═══════════════════════════════════════════════════════════════════════════════
 with tab_op:
+    tab_header(
+        "📊 Operativo — KPIs Nivel 1",
+        "Lecturas IoT en tiempo real: turbidez, nivel de agua y precipitación. "
+        "Semáforo VERDE/AMARILLO/ROJO según umbrales RN-01/RN-02/RN-03.",
+    )
     st.subheader("Estado actual del sistema", anchor=False)
 
     indicators = [
@@ -490,14 +494,16 @@ with tab_op:
             hovertemplate="<b>%{y:.1f} NTU</b><br>%{x|%H:%M:%S}<extra></extra>",
         ))
         fig.add_hline(
-            y=TURBIDITY_AMARILLO, line_dash="dash", line_color="#eab308",
-            annotation_text="100 NTU — VIGILANCIA",
-            annotation_position="bottom right", annotation_font_color="#eab308",
+            y=TURBIDITY_AMARILLO, line_dash="dash", line_color=ALERT_COLORS["AMARILLO"],
+            annotation_text="100 NTU — VIGILANCIA (RN-01)",
+            annotation_position="bottom right",
+            annotation_font_color=ALERT_COLORS["AMARILLO"],
         )
         fig.add_hline(
-            y=TURBIDITY_ROJO, line_dash="dash", line_color="#ef4444",
-            annotation_text="200 NTU — ALERTA (RN-02)",
-            annotation_position="top right", annotation_font_color="#ef4444",
+            y=TURBIDITY_ROJO, line_dash="dash", line_color=ALERT_COLORS["ROJO"],
+            annotation_text="200 NTU — ALERTA ROJA (RN-02)",
+            annotation_position="top right",
+            annotation_font_color=ALERT_COLORS["ROJO"],
         )
         fig.update_layout(
             template="plotly_dark",
@@ -538,12 +544,9 @@ with tab_op:
     else:
         st.info("Sin lecturas aún. El simulador IoT comenzará en unos segundos...")
 
-    st.markdown(
-        f'<div style="color:#475569;font-size:0.75rem;margin-top:1rem;text-align:center">'
-        f'Sprint 2 · Datos sintéticos (RF-04) · '
-        f'Última carga: {datetime.utcnow().strftime("%H:%M:%S UTC")} · Auto-refresh: 15 s'
-        f'</div>',
-        unsafe_allow_html=True,
+    source_footer(
+        "RF-04 · RN-01/02/03 · Datos sintéticos en modo demo. "
+        f"Auto-refresh: 15 s · Última carga: {datetime.utcnow().strftime('%H:%M:%S UTC')}"
     )
 
 
@@ -571,6 +574,11 @@ with tab_mapa:
         st.error("Paquete `folium` / `streamlit-folium` no disponible en este entorno.")
         st.stop()
 
+    tab_header(
+        "🗺️ Mapa — Riesgo erosivo y sensores IoT",
+        "Distribución espacial del riesgo en la cuenca alta del Chili: "
+        "factor LS (pendiente-longitud), erosión RUSLE y ubicación de sensores en tiempo real.",
+    )
     st.subheader("Cuenca alta del Chili — Mapa de riesgo erosivo (RUSLE)", anchor=False)
 
     col_map, col_legend = st.columns([3, 1])
@@ -754,14 +762,10 @@ with tab_mapa:
 
         st_folium(m, width=None, height=520, returned_objects=[])
 
-    st.markdown(
-        '<div style="color:#475569;font-size:0.75rem;margin-top:0.5rem">'
-        'Factores RUSLE con datos sintéticos (demo). '
-        'Para producción: DEM ALOS PALSAR 12.5m (ASF), K de SoilGrids, C de Sentinel-2 L2A (RN-16). '
-        'Umbral sostenible RN-08: 10 t/ha/año. '
-        'Clasificación: Leve/Moderada/Severa/Crítica según Documento Técnico v4 §3.2.'
-        '</div>',
-        unsafe_allow_html=True,
+    source_footer(
+        "RF-05/RF-12 · RN-08 · Factores RUSLE (demo sintético). "
+        "Producción: DEM ALOS PALSAR 12.5m, K de SoilGrids, C de Sentinel-2 L2A (RN-16). "
+        "Umbral sostenible 10 t/ha/año · Clasificación §3.2 DT v4."
     )
 
 
@@ -773,6 +777,12 @@ with tab_mapa:
 SUBBASIN_COLORS = ["#38bdf8", "#a78bfa", "#34d399", "#fb923c", "#f472b6"]
 
 with tab_swat:
+    tab_header(
+        "🌊 SWAT+ — Simulación hidrosedimentológica",
+        "Producción y transporte de sedimentos por subcuenca (RF-06/RF-07): "
+        "caudal m³/s, sedimento t/ha, precipitación mm/día. "
+        "Datos sintéticos en modo demo — cargar con SWAT+ rev 60.5.7 para producción.",
+    )
     st.subheader("SWAT+ · Simulación hidrológica — Cuenca Alta del Chili", anchor=False)
 
     # ── Cargar datos ──────────────────────────────────────────────────────────
@@ -878,10 +888,10 @@ with tab_swat:
                 threshold_daily = 10.0 / 365  # 10 t/ha/año → t/ha/día
                 fig.add_hline(
                     y=threshold_daily,
-                    line_dash="dash", line_color="#ef4444",
+                    line_dash="dash", line_color=ALERT_COLORS["ROJO"],
                     annotation_text=f"Umbral sostenible RN-08 (10 t/ha/año ≈ {threshold_daily:.4f} t/ha/día)",
                     annotation_position="top left",
-                    annotation_font_color="#ef4444",
+                    annotation_font_color=ALERT_COLORS["ROJO"],
                 )
 
             y_label = variable
@@ -923,9 +933,9 @@ with tab_swat:
                 ))
             # Línea umbral 10 t/ha/año (RN-08)
             fig_bar.add_hline(
-                y=10.0, line_dash="dash", line_color="#ef4444",
+                y=10.0, line_dash="dash", line_color=ALERT_COLORS["ROJO"],
                 annotation_text="10 t/ha/año (RN-08)",
-                annotation_font_color="#ef4444",
+                annotation_font_color=ALERT_COLORS["ROJO"],
             )
             fig_bar.update_layout(
                 barmode="group",
@@ -956,13 +966,9 @@ with tab_swat:
                 use_container_width=True, hide_index=True,
             )
 
-    st.markdown(
-        '<div style="color:#475569;font-size:0.75rem;margin-top:1rem">'
-        'SWAT+ rev 60.5.7 · Cuenca alta del Chili / Subcuenca Sumbay · '
-        'Ref: Daneshvar et al. (2021) · '
-        'Umbral RN-08: 10 t/ha/año · RN-14: sin compuerta de flushing.'
-        '</div>',
-        unsafe_allow_html=True,
+    source_footer(
+        "RF-06/RF-07 · SWAT+ rev 60.5.7 · Cuenca alta Chili / Subcuenca Sumbay · "
+        "Ref: Daneshvar et al. (2021) · Umbral RN-08: 10 t/ha/año · RN-14: sin compuerta de flushing."
     )
 
 
@@ -975,6 +981,12 @@ _HORIZON_COLORS = {3: "#38bdf8", 7: "#a78bfa", 15: "#34d399"}
 _HORIZON_LABELS = {3: "3 días", 7: "7 días", 15: "15 días"}
 
 with tab_fc:
+    tab_header(
+        "🔮 Pronóstico — Modelo A XGBoost (RF-08)",
+        "Predicción de carga de sedimentos a 3, 7 y 15 días con banda de incertidumbre p10–p90 (RN-10). "
+        "KPIs: VEAS (volumen estimado) y T_arr (tiempo de arribo). "
+        "Todas las predicciones son alternativas potenciales sujetas a evaluación técnica (RN-19).",
+    )
     st.subheader("Pronóstico de Sedimentos · Modelo A XGBoost", anchor=False)
 
     col_ctrl_fc, col_train = st.columns([3, 1])
@@ -1099,10 +1111,10 @@ with tab_fc:
         # Umbral sostenible RN-08
         fig_fc.add_hline(
             y=threshold_daily,
-            line_dash="dash", line_color="#ef4444",
+            line_dash="dash", line_color=ALERT_COLORS["ROJO"],
             annotation_text=f"Umbral sostenible RN-08 ({threshold_daily:.4f} t/ha/d)",
             annotation_position="top right",
-            annotation_font_color="#ef4444",
+            annotation_font_color=ALERT_COLORS["ROJO"],
         )
 
         fig_fc.update_layout(
@@ -1135,6 +1147,7 @@ with tab_fc:
             for f in horizons_sorted
         ])
         st.dataframe(df_fc_table, use_container_width=True, hide_index=True)
+        rn19_sello()
 
         # ── Metadata y limitaciones del modelo ───────────────────────────────
         with st.expander("ℹ Metadata del Modelo A y limitaciones (leer antes de tomar decisiones)"):
@@ -1158,13 +1171,9 @@ with tab_fc:
 
         st.markdown(f"*Fecha base del pronóstico: {fc_date} · Subcuenca ID: {subbasin_fc}*")
 
-    st.markdown(
-        '<div style="color:#475569;font-size:0.75rem;margin-top:1rem">'
-        'Modelo A: XGBoost · RN-10: bandas p10–p90 · RN-18: horizontes 3/7/15 días · '
-        'VEAS y T_arr: KPIs §9.2 · '
-        'Todas las predicciones son alternativas potenciales sujetas a evaluación técnica (RN-19).'
-        '</div>',
-        unsafe_allow_html=True,
+    source_footer(
+        "RF-08 · Modelo A XGBoost · RN-10: bandas p10–p90 · RN-18: horizontes 3/7/15 días · "
+        "VEAS y T_arr: KPIs §9.2 DT v4 · RN-19: sello de validación en cada pronóstico."
     )
 
 
@@ -1182,6 +1191,12 @@ _COST_COLORS = {"bajo": "#22c55e", "medio": "#eab308", "alto": "#ef4444"}
 _ZONE_COLORS = {1: "#38bdf8", 2: "#eab308", 3: "#fb923c", 4: "#ef4444"}
 
 with tab_rec:
+    tab_header(
+        "🧭 Recomendaciones — Motor contextual §8 DT v4",
+        "Ficha de Decisión 3 capas: diagnóstico → alternativas priorizadas por score → "
+        "recomendación contextual. Score = 40% efectividad + 35% factibilidad + 25% costo (RN-11/RN-12). "
+        "Catálogo siempre desde DB (RF-21) · Sin compuerta de flushing (RN-14) · Sello RN-19 en cada alternativa.",
+    )
     st.subheader("Motor de Recomendación Contextual (§8)", anchor=False)
     st.caption(
         "Ficha de Decisión con 3 capas: diagnóstico → alternativas priorizadas → "
@@ -1412,13 +1427,9 @@ with tab_rec:
                 "Ejecutar: `./scripts/seed-catalog.sh`"
             )
 
-    st.markdown(
-        '<div style="color:#475569;font-size:0.75rem;margin-top:1rem">'
-        'Motor determinista (§8.4) · Score = 40% eff + 35% feas + 25% costo · '
-        'Desempate por menor costo (RN-12) · Catálogo en DB PostgreSQL (RF-21) · '
-        'Sin compuerta de flushing (RN-14) · Sello RN-19 en cada alternativa.'
-        '</div>',
-        unsafe_allow_html=True,
+    source_footer(
+        "RF-20/RF-21 · Motor determinista §8.4 · Score = 40% eff + 35% feas + 25% costo · "
+        "Desempate por menor costo (RN-12) · Catálogo en DB (RF-21) · RN-14 · RN-19."
     )
 
 
@@ -1483,6 +1494,12 @@ def _render_sheet_result(result: dict) -> None:
 
 
 with tab_sim:
+    tab_header(
+        "🚨 Simular Escenario — Casos de uso §6 DT v4",
+        "Cada escenario dispara el motor de recomendación end-to-end y genera una Ficha de Decisión. "
+        "A: caída NDVI · B: velocidad SWAT crítica · C: pronóstico > umbral · "
+        "D: registro de intervención + medición de efectividad (RF-22/RF-23).",
+    )
     st.subheader("Simulador de Escenarios A/B/C/D (§6)", anchor=False)
     st.caption(
         "Cada escenario genera automáticamente la Ficha de Decisión completa "
@@ -1782,13 +1799,9 @@ with tab_sim:
         else:
             st.info("Sin historial. Dispara un escenario arriba.")
 
-    st.markdown(
-        '<div style="color:#475569;font-size:0.75rem;margin-top:1rem">'
-        'Escenarios §6 DT v4 · RN-06: Modelo B requerido · RN-03: escalamiento de alerta · '
-        'RF-22/RF-23: registro y medición · RN-19: sello en cada alternativa · '
-        'Catálogo siempre desde DB (RF-21).'
-        '</div>',
-        unsafe_allow_html=True,
+    source_footer(
+        "§6 DT v4 · RN-06: Modelo B requerido · RN-03: escalamiento de alerta · "
+        "RF-22/RF-23: registro y medición de efectividad · RN-19 · RF-21."
     )
 
 
@@ -1797,6 +1810,11 @@ with tab_sim:
 # Parser de intención por REGLAS (sin LLM en MVP)
 # ═══════════════════════════════════════════════════════════════════════════════
 with tab_nl:
+    tab_header(
+        "💬 Consulta NL — Lenguaje natural §7.4 RF-11",
+        "Parser por reglas (sin LLM en MVP). Escribe una pregunta sobre el estado de la cuenca: "
+        "el sistema identifica la intención y combina datos de Modelo A, Modelo B y Motor de Recomendación.",
+    )
     st.subheader("Consulta en Lenguaje Natural (§7.4, RF-11)", anchor=False)
     st.caption(
         "Parser por reglas (sin LLM). Combina Modelo A · Modelo B · Motor de Recomendación. "
@@ -1908,13 +1926,9 @@ with tab_nl:
             "de la bocatoma y qué intervenciones recomienda el sistema?"
         )
 
-    st.markdown(
-        '<div style="color:#475569;font-size:0.75rem;margin-top:1rem">'
-        'RF-11 · §7.4 · Parser de intención por REGLAS (sin LLM en MVP). '
-        'Combina SWAT+, Modelo A, Modelo B, Motor de Recomendación. '
-        'Historial guardado en tabla nl_queries.'
-        '</div>',
-        unsafe_allow_html=True,
+    source_footer(
+        "RF-11 · §7.4 DT v4 · Parser de intención por reglas (sin LLM en MVP). "
+        "Combina SWAT+, Modelo A, Modelo B, Motor de Recomendación. Historial en tabla nl_queries."
     )
 
 
@@ -1924,6 +1938,13 @@ with tab_nl:
 _ALERT_LEVEL_ICON = {"ROJO": "🔴", "AMARILLO": "🟡"}
 
 with tab_alertas:
+    tab_header(
+        "🔔 Alertas — Historial RN-05",
+        "Motor evalúa sensor_readings cada 30 s. "
+        "AMARILLO >100 NTU (RN-01) → notifica AUTODEMA. "
+        "ROJO >200 NTU (RN-02/03) → notifica AUTODEMA + ANA. "
+        "Cada alerta: ntfy push + email + registro DB con timestamp, umbral y reconocimiento.",
+    )
     st.subheader("Historial de Alertas (RN-05)", anchor=False)
     st.caption(
         "Motor de alertas evalúa sensor_readings cada 30s. "
@@ -2011,8 +2032,8 @@ with tab_alertas:
                 "Nivel": f"{_ALERT_LEVEL_ICON.get(a['alert_level'],'●')} {a['alert_level']}",
                 "Sensor": a["sensor_type"].replace("_", " ").title(),
                 "Ubicación": a["location"],
-                "Valor": f"{a['measured_value']:.1f} {a['unit']}",
-                "Umbral": f"{a['threshold_value']:.1f} {a['unit']}",
+                "Valor": f"{float(a['measured_value']):.1f} {a['unit']}",
+                "Umbral": f"{float(a['threshold_value']):.1f} {a['unit']}",
                 "ntfy": "✓" if a.get("ntfy_sent") else "✗",
                 "email": "✓" if a.get("email_sent") else "✗",
                 "Reconocida": "✓" if a.get("acknowledged") else "—",
@@ -2053,14 +2074,11 @@ with tab_alertas:
                     except Exception as exc:
                         st.error(f"Error: {exc}")
 
-    st.markdown(
-        '<div style="color:#475569;font-size:0.75rem;margin-top:1rem">'
-        'RN-01: VERDE ≤100 NTU · RN-02: AMARILLO 100–200 NTU → notificar AUTODEMA · '
-        'RN-03: ROJO >200 NTU → notificar AUTODEMA + ANA · '
-        'RN-05: toda alerta queda registrada con timestamp, umbral, canal y reconocimiento. '
-        'ntfy self-hosted (sedalert-alerts) · Mailpit dev.'
-        '</div>',
-        unsafe_allow_html=True,
+    source_footer(
+        "RN-01: VERDE ≤100 NTU · RN-02: AMARILLO → notificar AUTODEMA · "
+        "RN-03: ROJO >200 NTU → notificar AUTODEMA + ANA · "
+        "RN-05: registro con timestamp, umbral, canal y reconocimiento · "
+        "ntfy self-hosted (topic: sedalert-alerts) · Mailpit dev (localhost:8025)."
     )
 
 
@@ -2069,6 +2087,12 @@ with tab_alertas:
 # IMPORTANTE: No mezclar con KPIs Nivel 1 (tab_op). §9 DT v4 es explícito.
 # ═══════════════════════════════════════════════════════════════════════════════
 with tab_est:
+    tab_header(
+        "📈 Estratégico — KPIs Nivel 2 (§9.3 DT v4)",
+        "Indicadores de largo plazo para inversores, gerencia y jurado. "
+        "MEDIDO = dato real de DB. PROYECTADO = cálculo sobre cifras validadas §0 DT v4. "
+        "No mezclar con KPIs Nivel 1 (pestaña Operativo) — §9.4 DT v4.",
+    )
     st.subheader("KPIs Estratégicos · Nivel 2 (§9.3 DT v4)", anchor=False)
     st.caption(
         "Indicadores estratégicos de largo plazo. "
@@ -2093,44 +2117,7 @@ with tab_est:
         proy = kpis.get("proyectados", {})
         fuentes = kpis.get("fuentes", {})
 
-        def _kpi_badge(tipo: str) -> str:
-            if tipo == "medido":
-                return '<span style="background:#1e3a5f;color:#38bdf8;border:1px solid #0ea5e9;border-radius:999px;padding:1px 8px;font-size:0.65rem;font-weight:600">MEDIDO</span>'
-            return '<span style="background:#2d1f4e;color:#a78bfa;border:1px solid #7c3aed;border-radius:999px;padding:1px 8px;font-size:0.65rem;font-weight:600">PROYECTADO</span>'
-
-        def _kpi_card(
-            container,
-            titulo: str,
-            valor: str,
-            formula: str,
-            fuente: str,
-            tipo: str,
-            delta: str | None = None,
-            delta_inv: bool = False,
-        ) -> None:
-            badge = _kpi_badge(tipo)
-            color = "#38bdf8" if tipo == "medido" else "#a78bfa"
-            delta_html = ""
-            if delta:
-                delta_color = "#ef4444" if delta_inv else "#22c55e"
-                delta_html = f'<div style="font-size:0.78rem;color:{delta_color};margin-top:2px">{delta}</div>'
-            with container:
-                st.markdown(
-                    f'<div style="background:#0f172a;border:1px solid #1e293b;'
-                    f'border-radius:10px;padding:1rem;height:100%">'
-                    f'<div style="font-size:0.75rem;color:#64748b;margin-bottom:4px">'
-                    f'{badge} {titulo}</div>'
-                    f'<div style="font-size:1.9rem;font-weight:700;color:{color};line-height:1.1">'
-                    f'{valor}</div>'
-                    f'{delta_html}'
-                    f'<div style="font-size:0.68rem;color:#475569;margin-top:6px;'
-                    f'border-top:1px solid #1e293b;padding-top:6px">'
-                    f'<i>{formula}</i></div>'
-                    f'<div style="font-size:0.62rem;color:#334155;margin-top:3px">'
-                    f'Fuente: {fuente}</div>'
-                    f'</div>',
-                    unsafe_allow_html=True,
-                )
+        # kpi_card importado de components
 
         # ── Grupo A: Financieros ──────────────────────────────────────────────
         st.markdown("#### 💰 A. Indicadores Financieros")
@@ -2264,15 +2251,10 @@ with tab_est:
                 unsafe_allow_html=True,
             )
 
-        st.markdown(
-            '<div style="color:#475569;font-size:0.72rem;margin-top:0.5rem">'
-            '§9.3 DT v4 · KPIs de Nivel 2 (Estratégico). '
-            '<b>Medido</b>: deriva de datos reales en DB. '
-            '<b>Proyectado</b>: cálculo sobre cifras validadas §0 del Documento Técnico v4 — '
-            'no sustituye un estudio económico formal. '
-            'No mezclar con KPIs Nivel 1 (pestaña Operativo).'
-            '</div>',
-            unsafe_allow_html=True,
+        source_footer(
+            "§9.3 DT v4 · KPIs Nivel 2 (Estratégico). "
+            "MEDIDO: datos reales DB. PROYECTADO: cálculo sobre cifras validadas §0 DT v4 — "
+            "no sustituye estudio económico formal. No mezclar con KPIs Nivel 1 (§9.4)."
         )
 
 
@@ -2280,6 +2262,11 @@ with tab_est:
 # PESTAÑA CALENDARIO ENSO — RF-16, Ciclo ENSO, Ventanas Operativas
 # ═══════════════════════════════════════════════════════════════════════════════
 with tab_cal:
+    tab_header(
+        "📅 Calendario ENSO — Ventanas operativas RF-16",
+        "Timeline 2015–2030 con épocas húmedas/secas, eventos ENSO históricos y proyección 2027–2028. "
+        "La Niña proyectada 2027-2028 = ventana estratégica óptima para obras estructurales (§6 Escenario C).",
+    )
     st.subheader("Calendario ENSO y Ventanas Operativas (RF-16)", anchor=False)
     st.caption(
         "Timeline anual con épocas húmedas/secas · Eventos ENSO históricos · "
@@ -2514,12 +2501,8 @@ with tab_cal:
             f"Próxima época húmeda: Nov {current_year} – Abr {current_year+1}"
         )
 
-    st.markdown(
-        '<div style="color:#475569;font-size:0.72rem;margin-top:1rem">'
-        'RF-16 · Escenario C: ONI §6 DT v4 · '
-        'ENSO data: NOAA Climate Prediction Center · '
-        'Sedimentación histórica: INGEMMET Boletín H-15 (2022) · '
-        'Impacto La Niña/El Niño estimado sobre cuenca alta del Chili.'
-        '</div>',
-        unsafe_allow_html=True,
+    source_footer(
+        "RF-16 · Escenario C §6 DT v4 · ENSO data: NOAA Climate Prediction Center · "
+        "Sedimentación histórica: INGEMMET Boletín H-15 (2022) · "
+        "Impacto La Niña/El Niño estimado sobre cuenca alta del Chili."
     )

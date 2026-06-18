@@ -1,26 +1,44 @@
-FROM python:3.12-slim
+# ── Stage 1: deps ────────────────────────────────────────────────────
+FROM node:22-alpine AS deps
+WORKDIR /app
+RUN npm install -g pnpm@10
+COPY package.json pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile
 
+# ── Stage 2: builder ─────────────────────────────────────────────────
+FROM node:22-alpine AS builder
+WORKDIR /app
+RUN npm install -g pnpm@10
+COPY --from=deps /app/node_modules ./node_modules
+COPY . .
+
+ENV NEXT_TELEMETRY_DISABLED=1
+ARG NEXT_PUBLIC_ML_URL=http://ml-engine:8000
+ARG NEXT_PUBLIC_REC_URL=http://recommendation-engine:8001
+ARG NEXT_PUBLIC_NOT_URL=http://notifications:8002
+ENV NEXT_PUBLIC_ML_URL=$NEXT_PUBLIC_ML_URL
+ENV NEXT_PUBLIC_REC_URL=$NEXT_PUBLIC_REC_URL
+ENV NEXT_PUBLIC_NOT_URL=$NEXT_PUBLIC_NOT_URL
+
+RUN pnpm build
+
+# ── Stage 3: runner ──────────────────────────────────────────────────
+FROM node:22-alpine AS runner
 WORKDIR /app
 
-RUN pip install --no-cache-dir uv
+ENV NODE_ENV=production
+ENV NEXT_TELEMETRY_DISABLED=1
+ENV PORT=3000
+ENV HOSTNAME=0.0.0.0
 
-COPY pyproject.toml .
-RUN uv pip install --system --no-cache \
-    "streamlit>=1.40" \
-    "streamlit-autorefresh>=1.0" \
-    "streamlit-folium>=0.20" \
-    "plotly>=5.22" \
-    "httpx>=0.27" \
-    "pandas>=2.2" \
-    "folium>=0.17"
+RUN addgroup --system --gid 1001 nodejs && \
+    adduser  --system --uid 1001 nextjs
 
-COPY src/ ./src/
+COPY --from=builder /app/public ./public
+COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
+COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 
-EXPOSE 8501
+USER nextjs
+EXPOSE 3000
 
-CMD ["streamlit", "run", "src/app.py", \
-     "--server.port=8501", \
-     "--server.address=0.0.0.0", \
-     "--server.headless=true", \
-     "--server.enableCORS=false", \
-     "--server.enableXsrfProtection=false"]
+CMD ["node", "server.js"]

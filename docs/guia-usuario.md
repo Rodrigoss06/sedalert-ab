@@ -35,7 +35,7 @@ docker compose logs -f <nombre-servicio>
 |--------|-----|--------------|
 | **Dashboard principal** | http://localhost:8501 | — |
 | **API ML Engine** (docs interactivos) | http://localhost:8000/docs | — |
-| **API Recomendaciones** (docs interactivos) | http://localhost:8001/docs | — |
+| **API Recomendaciones** (docs interactivos) | http://localhost:8011/docs | — |
 | **Grafana** (observabilidad) | http://localhost:3000 | admin / sedalert2026 |
 | **ntfy** (notificaciones push) | http://localhost:8082 | — |
 | **Mailpit** (bandeja de email dev) | http://localhost:8025 | — |
@@ -85,7 +85,7 @@ Historial de alertas con filtros por nivel (ROJO / AMARILLO) y estado (reconocid
 **Probar una alerta en vivo:**
 1. Hacer clic en "🧪 Enviar alerta de prueba"
 2. El sistema simula 250 NTU → nivel ROJO
-3. Llega notificación push a ntfy (http://localhost:8080, topic `sedalert-alerts`)
+3. Llega notificación push a ntfy (http://localhost:8082, topic `sedalert-alerts`)
 4. Llega email a Mailpit (http://localhost:8025)
 5. La alerta aparece en la tabla con estado "Sin reconocer"
 6. Hacer clic en "Reconocer" para marcarla como atendida
@@ -136,20 +136,18 @@ curl -X POST http://localhost:8000/nl/query \
 curl http://localhost:8000/kpis/nivel2
 ```
 
-### Recommendation Engine — http://localhost:8001/docs
+### Recommendation Engine — http://localhost:8011/docs
 
 **Clasificar zona:**
 ```bash
-curl -X POST http://localhost:8001/classify/zone \
+curl -X POST http://localhost:8011/recommendations/zone/3 \
   -H "Content-Type: application/json" \
-  -d '{"subbasin_id": 3}'
+  -d '{"zone_class": 3, "dominant_cause": "carcavamiento", "top_n": 5}'
 ```
 
 **Generar Ficha de Decisión:**
 ```bash
-curl -X POST http://localhost:8001/decision-sheets \
-  -H "Content-Type: application/json" \
-  -d '{"subbasin_id": 3, "scenario": "B"}'
+curl -X GET http://localhost:8011/decision-sheets?subbasin_id=3
 ```
 
 ### Alerta de prueba:
@@ -201,7 +199,7 @@ Normal. Streamlit y los servicios FastAPI necesitan ~30s para inicializarse. Esp
 Ejecutar `./scripts/seed-demo.sh` si no se hizo antes. Verificar que el rango de tiempo en Grafana incluye los últimos 6 meses (esquina superior derecha → "Last 6 months").
 
 **ntfy no muestra la notificación**
-Abrir http://localhost:8080 en el navegador y suscribirse al topic `sedalert-alerts`. Luego disparar la alerta de prueba desde el dashboard.
+Abrir http://localhost:8082 en el navegador y suscribirse al topic `sedalert-alerts`. Luego disparar la alerta de prueba desde el dashboard.
 
 **Un servicio aparece como "unhealthy"**
 ```bash

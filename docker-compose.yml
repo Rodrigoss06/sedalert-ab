@@ -306,20 +306,24 @@ services:
       - sedalert-net
 
   # ------------------------------------------------------------------ #
-  # DASHBOARD — Streamlit con datos IoT en tiempo real                  #
-  # https://dashboard.sedalert.local                                    #
+  # DASHBOARD — Next.js 15 + Tailwind + shadcn/ui                      #
+  # http://localhost:3001  (Grafana sigue en 3000)                     #
+  # https://dashboard.sedalert.local                                   #
   # ------------------------------------------------------------------ #
   dashboard:
     build:
       context: ./services/dashboard
       dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_ML_URL: http://localhost:8000
+        NEXT_PUBLIC_REC_URL: http://localhost:8011
+        NEXT_PUBLIC_NOT_URL: http://localhost:8002
     container_name: sedalert-dashboard
     restart: unless-stopped
     environment:
-      API_URL: http://ml-engine:8000
-      API_EXTERNAL_URL: ${API_EXTERNAL_URL:-http://localhost:8000}
-      REC_URL: http://recommendation-engine:8001
-      NOTIF_URL: http://notifications:8002
+      NEXT_PUBLIC_ML_URL: http://localhost:8000
+      NEXT_PUBLIC_REC_URL: http://localhost:8011
+      NEXT_PUBLIC_NOT_URL: http://localhost:8002
     depends_on:
       ml-engine:
         condition: service_healthy
@@ -328,19 +332,19 @@ services:
       notifications:
         condition: service_healthy
     ports:
-      - "8501:8501"
+      - "3001:3000"
     healthcheck:
-      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8501/healthz')\""]
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000 | grep -q SedAlert || exit 1"]
       interval: 20s
       timeout: 5s
       retries: 3
-      start_period: 30s
+      start_period: 45s
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.dashboard.rule=Host(`dashboard.${BASE_DOMAIN:-sedalert.local}`)"
       - "traefik.http.routers.dashboard.entrypoints=websecure"
       - "traefik.http.routers.dashboard.tls=true"
-      - "traefik.http.services.dashboard-svc.loadbalancer.server.port=8501"
+      - "traefik.http.services.dashboard-svc.loadbalancer.server.port=3000"
     networks:
       - sedalert-net
 

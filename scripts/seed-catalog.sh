@@ -10,20 +10,25 @@
 
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
 
 CONFIG_FILE="${SCRIPT_DIR}/../.env"
 if [[ -f "$CONFIG_FILE" ]]; then
     set -a; source "$CONFIG_FILE"; set +a
 fi
 
-DSN="${1:-${DATABASE_URL:-postgresql://${POSTGRES_USER:-sedalert}:${POSTGRES_PASSWORD:-sedalert}@localhost:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-sedalert_db}}}"
+POSTGRES_USER="${POSTGRES_USER:-sedalert}"
+POSTGRES_DB="${POSTGRES_DB:-sedalert_db}"
+
+PSQL_CMD="docker compose -f $PROJECT_DIR/docker-compose.yml exec -T postgres \
+  psql -U $POSTGRES_USER -d $POSTGRES_DB -v ON_ERROR_STOP=1"
 
 echo "====================================================="
 echo " SedAlert-AB · Seed catálogo de soluciones (§8.3)"
-echo " DSN: ${DSN%@*}@<host> [credenciales ocultas]"
+echo " DB: $POSTGRES_DB (via docker compose exec)"
 echo "====================================================="
 
-psql "$DSN" <<'ENDSQL'
+$PSQL_CMD <<'ENDSQL'
 
 -- Insertar catálogo semilla (ON CONFLICT DO NOTHING → idempotente)
 INSERT INTO solutions_catalog (
